@@ -6,74 +6,169 @@
 <title>Meu Navegador</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-  html, body, #mapa { height: 100%; margin: 0; }
+  html, body, #mapa { height: 100%; margin: 0; font-family: sans-serif; }
   #status {
     position: absolute; top: 10px; left: 10px; right: 10px; z-index: 1000;
     background: white; padding: 10px; border-radius: 8px;
-    font-family: sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.3);
+    box-shadow: 0 1px 4px rgba(0,0,0,.3); font-size: 15px;
   }
-  #iniciar {
-    position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
-    z-index: 1000; padding: 14px 24px; font-size: 18px;
-    border: none; border-radius: 8px; background: #1976d2; color: white;
+  #painel {
+    position: absolute; bottom: 20px; left: 10px; right: 10px; z-index: 1000;
+    display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
+  }
+  #painel button {
+    padding: 12px 16px; font-size: 16px; border: none;
+    border-radius: 8px; background: #1976d2; color: white;
+  }
+  #painel button:disabled { background: #9e9e9e; }
+  #painel select {
+    padding: 12px; font-size: 16px; border-radius: 8px;
+    border: 1px solid #999; background: white;
   }
 </style>
 </head>
 <body>
 <div id="mapa"></div>
-<div id="status">Toque em Iniciar para liberar o GPS</div>
-<button id="iniciar">Iniciar GPS</button>
+<div id="status">Toque em Iniciar GPS e depois toque no mapa para escolher o destino</div>
+<div id="painel">
+  <button id="iniciar">Iniciar GPS</button>
+  <select id="modo">
+    <option value="driving-car">Carro</option>
+    <option value="foot-walking">A pé</option>
+  </select>
+  <button id="criar">Criar rota</button>
+  <button id="limpar">Limpar</button>
+</div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-  // Mapa começa em Salvador, até o GPS achar você
-  const mapa = L.map('mapa').setView([-12.9714, -38.5014], 13);
+  // Cole aqui a chave gratuita do OpenRouteService
+  const ORS_KEY = 'COLE_SUA_CHAVE_AQUI';
 
+  const mapa = L.map('mapa').setView([-12.9714, -38.5014], 13);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; OpenStreetMap'
   }).addTo(mapa);
 
   const status = document.getElementById('status');
-  const botao = document.getElementById('iniciar');
-  let marcador = null;
+  const botaoGps = document.getElementById('iniciar');
+  const botaoCriar = document.getElementById('criar');
+  const botaoLimpar = document.getElementById('limpar');
+  const modo = document.getElementById('modo');
+
+  let posicao = null;        // [latitude, longitude] atual
+  let marcadorGps = null;
+  let marcadorDestino = null;
+  let linhaRota = null;
   let primeiraVez = true;
 
-  botao.addEventListener('click', () => {
+  // 1) GPS
+  botaoGps.addEventListener('click', () => {
     if (!navigator.geolocation) {
       status.textContent = 'Este navegador não tem GPS.';
       return;
     }
-    botao.style.display = 'none';
+    botaoGps.disabled = true;
     status.textContent = 'Procurando sua posição...';
 
     navigator.geolocation.watchPosition(
       (pos) => {
-        const ponto = [pos.coords.latitude, pos.coords.longitude];
+        posicao = [pos.coords.latitude, pos.coords.longitude];
 
-        if (!marcador) {
-          marcador = L.circleMarker(ponto, {
+        if (!marcadorGps) {
+          marcadorGps = L.circleMarker(posicao, {
             radius: 9, color: '#1976d2', fillColor: '#1976d2', fillOpacity: 1
           }).addTo(mapa);
         } else {
-          marcador.setLatLng(ponto);
+          marcadorGps.setLatLng(posicao);
         }
 
         if (primeiraVez) {
-          mapa.setView(ponto, 16);
+          mapa.setView(posicao, 16);
           primeiraVez = false;
-        } else {
-          mapa.panTo(ponto);
         }
-
-        status.textContent = `Você está aqui (precisão de ~${Math.round(pos.coords.accuracy)} m)`;
+        status.textContent = `Você está aqui (precisão ~${Math.round(pos.coords.accuracy)} m)`;
       },
       (erro) => {
         status.textContent = 'Erro no GPS: ' + erro.message;
-        botao.style.display = 'block';
+        botaoGps.disabled = false;
       },
       { enableHighAccuracy: true, maximumAge: 0 }
     );
+  });
+
+  // 2) Escolher destino tocando no mapa
+  mapa.on('click', (e) => {
+    if (marcadorDestino) mapa.removeLayer(marcadorDestino);
+    marcadorDestino = L.marker(e.latlng).addTo(mapa);
+    status.textContent = 'Destino escolhido. Toque em Criar rota.';
+  });
+
+  // 3) Criar rota
+  async function criarRota() {
+    if (!posicao) {
+      status.textContent = 'Primeiro toque em Iniciar GPS.';
+      return;
+    }
+    if (!marcadorDestino) {
+      status.textContent = 'Toque no mapa para escolher o destino.';
+      return;
+    }
+    if (ORS_KEY === 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjRiNTM2YmE3ZmYxNzQxOGFhODUxZTI1NzJkNmJiMWIzIiwiaCI6Im11cm11cjY0In0=') {
+      status.textContent = 'Falta colocar a chave do OpenRouteService no código.';
+      return;
+    }
+
+    const destino = marcadorDestino.getLatLng();
+    status.textContent = 'Calculando rota...';
+
+    try {
+      const resposta = await fetch(
+        `https://api.openrouteservice.org/v2/directions/${modo.value}/geojson`,
+        {
+          method: 'POST',
+          headers: {
+            'Authorization': ORS_KEY,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            // ORS usa [longitude, latitude]
+            coordinates: [
+              [posicao[1], posicao[0]],
+              [destino.lng, destino.lat]
+            ]
+          })
+        }
+      );
+
+      if (!resposta.ok) throw new Error('HTTP ' + resposta.status);
+
+      const dados = await resposta.json();
+      const rota = dados.features[0];
+      const resumo = rota.properties.summary;
+
+      if (linhaRota) mapa.removeLayer(linhaRota);
+      linhaRota = L.geoJSON(rota, {
+        style: { color: '#e53935', weight: 6 }
+      }).addTo(mapa);
+
+      mapa.fitBounds(linhaRota.getBounds(), { padding: [40, 120] });
+
+      const km = (resumo.distance / 1000).toFixed(1);
+      const min = Math.round(resumo.duration / 60);
+      status.textContent = `Rota: ${km} km, cerca de ${min} min`;
+    } catch (erro) {
+      status.textContent = 'Erro ao criar rota: ' + erro.message;
+    }
+  }
+  botaoCriar.addEventListener('click', criarRota);
+
+  // 4) Limpar destino e rota
+  botaoLimpar.addEventListener('click', () => {
+    if (marcadorDestino) { mapa.removeLayer(marcadorDestino); marcadorDestino = null; }
+    if (linhaRota) { mapa.removeLayer(linhaRota); linhaRota = null; }
+    status.textContent = 'Destino e rota apagados. Toque no mapa para escolher outro.';
   });
 </script>
 </body>
