@@ -42,8 +42,8 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-  // Cole aqui a chave gratuita do OpenRouteService
-  const ORS_KEY = 'COLE_SUA_CHAVE_AQUI';
+  // Chave gratuita do OpenRouteService
+  const ORS_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjRiNTM2YmE3ZmYxNzQxOGFhODUxZTI1NzJkNmJiMWIzIiwiaCI6Im11cm11cjY0In0=';
 
   const mapa = L.map('mapa').setView([-12.9714, -38.5014], 13);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -65,111 +65,4 @@
 
   // 1) GPS
   botaoGps.addEventListener('click', () => {
-    if (!navigator.geolocation) {
-      status.textContent = 'Este navegador não tem GPS.';
-      return;
-    }
-    botaoGps.disabled = true;
-    status.textContent = 'Procurando sua posição...';
-
-    navigator.geolocation.watchPosition(
-      (pos) => {
-        posicao = [pos.coords.latitude, pos.coords.longitude];
-
-        if (!marcadorGps) {
-          marcadorGps = L.circleMarker(posicao, {
-            radius: 9, color: '#1976d2', fillColor: '#1976d2', fillOpacity: 1
-          }).addTo(mapa);
-        } else {
-          marcadorGps.setLatLng(posicao);
-        }
-
-        if (primeiraVez) {
-          mapa.setView(posicao, 16);
-          primeiraVez = false;
-        }
-        status.textContent = `Você está aqui (precisão ~${Math.round(pos.coords.accuracy)} m)`;
-      },
-      (erro) => {
-        status.textContent = 'Erro no GPS: ' + erro.message;
-        botaoGps.disabled = false;
-      },
-      { enableHighAccuracy: true, maximumAge: 0 }
-    );
-  });
-
-  // 2) Escolher destino tocando no mapa
-  mapa.on('click', (e) => {
-    if (marcadorDestino) mapa.removeLayer(marcadorDestino);
-    marcadorDestino = L.marker(e.latlng).addTo(mapa);
-    status.textContent = 'Destino escolhido. Toque em Criar rota.';
-  });
-
-  // 3) Criar rota
-  async function criarRota() {
-    if (!posicao) {
-      status.textContent = 'Primeiro toque em Iniciar GPS.';
-      return;
-    }
-    if (!marcadorDestino) {
-      status.textContent = 'Toque no mapa para escolher o destino.';
-      return;
-    }
-    if (ORS_KEY === 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjRiNTM2YmE3ZmYxNzQxOGFhODUxZTI1NzJkNmJiMWIzIiwiaCI6Im11cm11cjY0In0=') {
-      status.textContent = 'Falta colocar a chave do OpenRouteService no código.';
-      return;
-    }
-
-    const destino = marcadorDestino.getLatLng();
-    status.textContent = 'Calculando rota...';
-
-    try {
-      const resposta = await fetch(
-        `https://api.openrouteservice.org/v2/directions/${modo.value}/geojson`,
-        {
-          method: 'POST',
-          headers: {
-            'Authorization': ORS_KEY,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            // ORS usa [longitude, latitude]
-            coordinates: [
-              [posicao[1], posicao[0]],
-              [destino.lng, destino.lat]
-            ]
-          })
-        }
-      );
-
-      if (!resposta.ok) throw new Error('HTTP ' + resposta.status);
-
-      const dados = await resposta.json();
-      const rota = dados.features[0];
-      const resumo = rota.properties.summary;
-
-      if (linhaRota) mapa.removeLayer(linhaRota);
-      linhaRota = L.geoJSON(rota, {
-        style: { color: '#e53935', weight: 6 }
-      }).addTo(mapa);
-
-      mapa.fitBounds(linhaRota.getBounds(), { padding: [40, 120] });
-
-      const km = (resumo.distance / 1000).toFixed(1);
-      const min = Math.round(resumo.duration / 60);
-      status.textContent = `Rota: ${km} km, cerca de ${min} min`;
-    } catch (erro) {
-      status.textContent = 'Erro ao criar rota: ' + erro.message;
-    }
-  }
-  botaoCriar.addEventListener('click', criarRota);
-
-  // 4) Limpar destino e rota
-  botaoLimpar.addEventListener('click', () => {
-    if (marcadorDestino) { mapa.removeLayer(marcadorDestino); marcadorDestino = null; }
-    if (linhaRota) { mapa.removeLayer(linhaRota); linhaRota = null; }
-    status.textContent = 'Destino e rota apagados. Toque no mapa para escolher outro.';
-  });
-</script>
-</body>
-</html>
+    if (!navi
