@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Meu Navegador</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  html, body, #mapa { height: 100%; margin: 0; }
+  #status {
+    position: absolute; top: 10px; left: 10px; right: 10px; z-index: 1000;
+    background: white; padding: 10px; border-radius: 8px;
+    font-family: sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.3);
+  }
+  #iniciar {
+    position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
+    z-index: 1000; padding: 14px 24px; font-size: 18px;
+    border: none; border-radius: 8px; background: #1976d2; color: white;
+  }
+</style>
+</head>
+<body>
+<div id="mapa"></div>
+<div id="status">Toque em Iniciar para liberar o GPS</div>
+<button id="iniciar">Iniciar GPS</button>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  // Mapa começa em Salvador, até o GPS achar você
+  const mapa = L.map('mapa').setView([-12.9714, -38.5014], 13);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap'
+  }).addTo(mapa);
+
+  const status = document.getElementById('status');
+  const botao = document.getElementById('iniciar');
+  let marcador = null;
+  let primeiraVez = true;
+
+  botao.addEventListener('click', () => {
+    if (!navigator.geolocation) {
+      status.textContent = 'Este navegador não tem GPS.';
+      return;
+    }
+    botao.style.display = 'none';
+    status.textContent = 'Procurando sua posição...';
+
+    navigator.geolocation.watchPosition(
+      (pos) => {
+        const ponto = [pos.coords.latitude, pos.coords.longitude];
+
+        if (!marcador) {
+          marcador = L.circleMarker(ponto, {
+            radius: 9, color: '#1976d2', fillColor: '#1976d2', fillOpacity: 1
+          }).addTo(mapa);
+        } else {
+          marcador.setLatLng(ponto);
+        }
+
+        if (primeiraVez) {
+          mapa.setView(ponto, 16);
+          primeiraVez = false;
+        } else {
+          mapa.panTo(ponto);
+        }
+
+        status.textContent = `Você está aqui (precisão de ~${Math.round(pos.coords.accuracy)} m)`;
+      },
+      (erro) => {
+        status.textContent = 'Erro no GPS: ' + erro.message;
+        botao.style.display = 'block';
+      },
+      { enableHighAccuracy: true, maximumAge: 0 }
+    );
+  });
+</script>
+</body>
+</html>
