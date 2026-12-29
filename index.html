@@ -4,16 +4,16 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Meu Navegador</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
 <style>
   html, body, #mapa { height: 100%; margin: 0; font-family: sans-serif; }
   #status {
-    position: absolute; top: 10px; left: 10px; right: 10px; z-index: 1000;
+    position: absolute; top: 10px; left: 10px; right: 10px; z-index: 10;
     background: white; padding: 10px; border-radius: 8px;
     box-shadow: 0 1px 4px rgba(0,0,0,.3); font-size: 15px;
   }
   #painel {
-    position: absolute; bottom: 20px; left: 10px; right: 10px; z-index: 1000;
+    position: absolute; bottom: 20px; left: 10px; right: 10px; z-index: 10;
     display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
   }
   #painel button {
@@ -24,6 +24,11 @@
   #painel select {
     padding: 12px; font-size: 16px; border-radius: 8px;
     border: 1px solid #999; background: white;
+  }
+  .ponto-gps {
+    width: 18px; height: 18px; border-radius: 50%;
+    background: #1976d2; border: 3px solid white;
+    box-shadow: 0 0 6px rgba(0,0,0,.5);
   }
 </style>
 </head>
@@ -37,32 +42,184 @@
     <option value="foot-walking">A pé</option>
   </select>
   <button id="criar">Criar rota</button>
+  <button id="vista3d">3D</button>
   <button id="limpar">Limpar</button>
 </div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>
   // Chave gratuita do OpenRouteService
   const ORS_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjRiNTM2YmE3ZmYxNzQxOGFhODUxZTI1NzJkNmJiMWIzIiwiaCI6Im11cm11cjY0In0=';
-
-  const mapa = L.map('mapa').setView([-12.9714, -38.5014], 13);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; OpenStreetMap'
-  }).addTo(mapa);
 
   const status = document.getElementById('status');
   const botaoGps = document.getElementById('iniciar');
   const botaoCriar = document.getElementById('criar');
   const botaoLimpar = document.getElementById('limpar');
+  const botao3d = document.getElementById('vista3d');
   const modo = document.getElementById('modo');
 
-  let posicao = null;        // [latitude, longitude] atual
+  const mapa = new maplibregl.Map({
+    container: 'mapa',
+    style: {
+      version: 8,
+      sources: {
+        osm: {
+          type: 'raster',
+          tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+          tileSize: 256,
+          maxzoom: 19,
+          attribution: '&copy; OpenStreetMap'
+        }
+      },
+      layers: [{ id: 'osm', type: 'raster', source: 'osm' }]
+    },
+    center: [-38.5014, -12.9714],   // [longitude, latitude] - Salvador
+    zoom: 13
+  });
+  mapa.addControl(new maplibregl.NavigationControl());
+
+  let posicao = null;          // [longitude, latitude] atual
   let marcadorGps = null;
   let marcadorDestino = null;
-  let linhaRota = null;
   let primeiraVez = true;
+  let vista3d = false;
+
+  // Camada da rota, criada quando o mapa carregar
+  mapa.on('load', () => {
+    mapa.addSource('rota', {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [] }
+    });
+    mapa.addLayer({
+      id: 'rota-linha',
+      type: 'line',
+      source: 'rota',
+      paint: { 'line-color': '#e53935', 'line-width': 6 }
+    });
+  });
 
   // 1) GPS
   botaoGps.addEventListener('click', () => {
-    if (!navi
+    if (!navigator.geolocation) {
+      status.textContent = 'Este navegador não tem GPS.';
+      return;
+    }
+    botaoGps.disabled = true;
+    status.textContent = 'Procurando sua posição...';
+
+    navigator.geolocation.watchPosition(
+      (pos) => {
+        posicao = [pos.coords.longitude, pos.coords.latitude];
+
+        if (!marcadorGps) {
+          const el = document.createElement('div');
+          el.className = 'ponto-gps';
+          marcadorGps = new maplibregl.Marker({ element: el }).setLngLat(posicao).addTo(mapa);
+        } else {
+          marcadorGps.setLngLat(posicao);
+        }
+
+        const opcoes = { center: posicao };
+        if (vista3d && pos.coords.heading !== null && !isNaN(pos.coords.heading)) {
+          opcoes.bearing = pos.coords.heading;  // mapa gira no sentido que você anda
+        }
+
+        if (primeiraVez) {
+          mapa.flyTo({ center: posicao, zoom: 16, pitch: vista3d ? 60 : 0 });
+          primeiraVez = false;
+        } else {
+          mapa.easeTo(opcoes);
+        }
+
+        status.textContent = `Você está aqui (precisão ~${Math.round(pos.coords.accuracy)} m)`;
+      },
+      (erro) => {
+        status.textContent = 'Erro no GPS: ' + erro.message;
+        botaoGps.disabled = false;
+      },
+      { enableHighAccuracy: true, maximumAge: 0 }
+    );
+  });
+
+  // 2) Escolher destino tocando no mapa
+  mapa.on('click', (e) => {
+    if (marcadorDestino) marcadorDestino.remove();
+    marcadorDestino = new maplibregl.Marker({ color: '#e53935' })
+      .setLngLat(e.lngLat)
+      .addTo(mapa);
+    status.textContent = 'Destino escolhido. Toque em Criar rota.';
+  });
+
+  // 3) Criar rota
+  async function criarRota() {
+    if (!posicao) {
+      status.textContent = 'Primeiro toque em Iniciar GPS.';
+      return;
+    }
+    if (!marcadorDestino) {
+      status.textContent = 'Toque no mapa para escolher o destino.';
+      return;
+    }
+
+    const destino = marcadorDestino.getLngLat();
+    status.textContent = 'Calculando rota...';
+
+    try {
+      const resposta = await fetch(
+        `https://api.openrouteservice.org/v2/directions/${modo.value}/geojson`,
+        {
+          method: 'POST',
+          headers: {
+            'Authorization': ORS_KEY,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            coordinates: [
+              posicao,
+              [destino.lng, destino.lat]
+            ]
+          })
+        }
+      );
+
+      if (!resposta.ok) throw new Error('HTTP ' + resposta.status);
+
+      const dados = await resposta.json();
+      const rota = dados.features[0];
+      const resumo = rota.properties.summary;
+
+      mapa.getSource('rota').setData({ type: 'FeatureCollection', features: [rota] });
+
+      const coords = rota.geometry.coordinates;
+      const limites = coords.reduce(
+        (b, c) => b.extend(c),
+        new maplibregl.LngLatBounds(coords[0], coords[0])
+      );
+      mapa.fitBounds(limites, { padding: 80 });
+
+      const km = (resumo.distance / 1000).toFixed(1);
+      const min = Math.round(resumo.duration / 60);
+      status.textContent = `Rota: ${km} km, cerca de ${min} min`;
+    } catch (erro) {
+      status.textContent = 'Erro ao criar rota: ' + erro.message;
+    }
+  }
+  botaoCriar.addEventListener('click', criarRota);
+
+  // 4) Alternar 2D e 3D
+  botao3d.addEventListener('click', () => {
+    vista3d = !vista3d;
+    mapa.easeTo({ pitch: vista3d ? 60 : 0, bearing: vista3d ? mapa.getBearing() : 0 });
+    botao3d.textContent = vista3d ? '2D' : '3D';
+  });
+
+  // 5) Limpar destino e rota
+  botaoLimpar.addEventListener('click', () => {
+    if (marcadorDestino) { marcadorDestino.remove(); marcadorDestino = null; }
+    const fonte = mapa.getSource('rota');
+    if (fonte) fonte.setData({ type: 'FeatureCollection', features: [] });
+    status.textContent = 'Destino e rota apagados. Toque no mapa para escolher outro.';
+  });
+</script>
+</body>
+</html>
